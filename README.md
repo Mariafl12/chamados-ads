@@ -33,12 +33,3 @@ No Codespaces, use o endereço encaminhado da porta 5000 no lugar de `localhost:
 ## Testes
 O roteiro de testes manuais executado pela Swagger UI está em [TESTES.md](TESTES.md).
 
-Passo 4: publicar e criar a tag. No terminal:
-
-bash
-git status
-git add .
-git commit -m "CRUD completo, Flasgger e testes"
-git push origin main
-git tag -a semana-03 -m "Entrega da atividade 3"
-git push origin semana-03
