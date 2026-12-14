@@ -1,19 +1,40 @@
+from pathlib import Path
+
 from flask import Flask, jsonify, request
 from flasgger import Swagger
 
+from db import get_db, init_app
+
+# criando a aplicação Flask
 app = Flask(__name__)
-swagger = Swagger(app)
 
-chamados = []
-proximo_id = 1
+# criar uma pasta para salvar o banco de dados
+Path(app.instance_path).mkdir(parents=True, exist_ok=True)
 
+# colocar o nome dessa pasta + arquivo de bd no config ['DATABASE']
+app.config["DATABASE"] = str(Path(app.instance_path) / "chamados.sqlite")
 
-def buscar_chamado(chamado_id):
-    for chamado in chamados:
-        if chamado["id"] == chamado_id:
-            return chamado
+# iniciar a nossa aplicação registrando o banco de dados
+init_app(app)
+
+# criar a interface da documentação da nossa API
+swagger = Swagger(app, template={
+    "swagger": "2.0",
+    "info": {
+        "title": "API de Chamados",
+        "description": "Projeto da disciplina ADS0021",
+        "version": "0.1"
+    }
+})
+
+def validar_dados(dados, campos):
+    if not isinstance(dados, dict):
+        return "Envie um objeto JSON"
+    for campo in campos:
+        valor = dados.get(campo, None)
+        if not isinstance(valor, str) or not valor.strip():
+            return f"O campo {campo} está vazio. Por favor, preencha"
     return None
-
 
 @app.get("/")
 def inicio():
@@ -38,7 +59,7 @@ def inicio():
 @app.post("/chamados")
 def cadastrar_chamado():
     """Cadastrar chamado
-    Cria um novo chamado com status inicial "aberto" e um ID gerado automaticamente.
+    Cria um novo chamado no banco com status inicial "aberto" e um ID gerado pelo SQLite.
     ---
     tags:
       - Chamados
@@ -87,27 +108,28 @@ def cadastrar_chamado():
               type: string
               example: aberto
     """
-    global proximo_id
-    dados = request.get_json()
-
-    chamado = {
-        "id": proximo_id,
-        "titulo": dados["titulo"],
-        "descricao": dados["descricao"],
-        "solicitante": dados["solicitante"],
-        "prioridade": dados["prioridade"],
-        "status": "aberto",
-    }
-    chamados.append(chamado)
-    proximo_id += 1
-
-    return jsonify(chamado), 201
+    dados = request.get_json(silent=True)
+    erro = validar_dados(dados, ["titulo", "descricao", "solicitante", "prioridade"])
+    if erro:
+        return jsonify({"mensagem": erro}), 400
+    db = get_db()
+    cursor = db.execute(
+        "INSERT INTO chamados (titulo, descricao, solicitante, prioridade, status) "
+        "VALUES (?, ?, ?, ?, ?)",
+        (dados["titulo"], dados["descricao"], dados["solicitante"],
+         dados["prioridade"], "aberto"),
+    )
+    db.commit()
+    linha = db.execute(
+        "SELECT * FROM chamados WHERE id = ?", (cursor.lastrowid,)
+    ).fetchone()
+    return jsonify(dict(linha)), 201
 
 
 @app.get("/chamados")
 def listar_chamados():
     """Listar chamados
-    Retorna todos os chamados cadastrados. Sem registros, retorna uma lista vazia.
+    Consulta o banco e retorna todos os chamados. Sem registros, retorna uma lista vazia.
     ---
     tags:
       - Chamados
@@ -133,7 +155,9 @@ def listar_chamados():
               status:
                 type: string
     """
-    return jsonify(chamados), 200
+    db = get_db()
+    linhas = db.execute("SELECT * FROM chamados ORDER BY id").fetchall()
+    return jsonify([dict(linha) for linha in linhas]), 200
 
 
 @app.get("/chamados/<int:chamado_id>")
@@ -178,16 +202,19 @@ def consultar_chamado(chamado_id):
               type: string
               example: Chamado não encontrado
     """
-    chamado = buscar_chamado(chamado_id)
-    if chamado is None:
+    db = get_db()
+    linha = db.execute(
+        "SELECT * FROM chamados WHERE id = ?", (chamado_id,)
+    ).fetchone()
+    if linha is None:
         return jsonify({"mensagem": "Chamado não encontrado"}), 404
-    return jsonify(chamado), 200
+    return jsonify(dict(linha)), 200
 
 
 @app.put("/chamados/<int:chamado_id>")
 def atualizar_chamado(chamado_id):
     """Atualizar chamado
-    Atualiza os campos editáveis de um chamado existente, preservando o ID.
+    Atualiza no banco os campos editáveis de um chamado existente, preservando o ID.
     ---
     tags:
       - Chamados
@@ -253,24 +280,27 @@ def atualizar_chamado(chamado_id):
               type: string
               example: Chamado não encontrado
     """
-    chamado = buscar_chamado(chamado_id)
-    if chamado is None:
-        return jsonify({"mensagem": "Chamado não encontrado"}), 404
-
     dados = request.get_json()
-    chamado["titulo"] = dados["titulo"]
-    chamado["descricao"] = dados["descricao"]
-    chamado["solicitante"] = dados["solicitante"]
-    chamado["status"] = dados["status"]
-    chamado["prioridade"] = dados["prioridade"]
-
-    return jsonify(chamado), 200
+    db = get_db()
+    cursor = db.execute(
+        "UPDATE chamados SET titulo = ?, descricao = ?, solicitante = ?, "
+        "prioridade = ?, status = ? WHERE id = ?",
+        (dados["titulo"], dados["descricao"], dados["solicitante"],
+         dados["prioridade"], dados["status"], chamado_id),
+    )
+    db.commit()
+    if cursor.rowcount == 0:
+        return jsonify({"mensagem": "Chamado não encontrado"}), 404
+    linha = db.execute(
+        "SELECT * FROM chamados WHERE id = ?", (chamado_id,)
+    ).fetchone()
+    return jsonify(dict(linha)), 200
 
 
 @app.delete("/chamados/<int:chamado_id>")
 def excluir_chamado(chamado_id):
     """Excluir chamado
-    Remove o chamado correspondente ao ID informado.
+    Remove do banco o chamado correspondente ao ID informado.
     ---
     tags:
       - Chamados
@@ -293,10 +323,9 @@ def excluir_chamado(chamado_id):
               type: string
               example: Chamado não encontrado
     """
-    chamado = buscar_chamado(chamado_id)
-    if chamado is None:
+    db = get_db()
+    cursor = db.execute("DELETE FROM chamados WHERE id = ?", (chamado_id,))
+    db.commit()
+    if cursor.rowcount == 0:
         return jsonify({"mensagem": "Chamado não encontrado"}), 404
-
-    chamados.remove(chamado)
     return "", 204
-    

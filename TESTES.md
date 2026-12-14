@@ -1,78 +1,119 @@
-# Testes manuais do CRUD (Swagger UI)
+# Testes manuais do CRUD com SQLite
 
-Servidor iniciado do zero antes do roteiro; testes executados pela Swagger UI em `/apidocs/`.
+Banco novo, criado a partir do `schema.sql`. 
 
-## 1. Listar sem registros
+IDs retornados pela API: `ID_A = 1` e `ID_B = 2`
+
+## 1. Cadastrar, reiniciar a API e consultar
+
+### 1. Listar sem registros
 - Operação: `GET /chamados`
 - Esperado: 200 e `[]`
 - Observado: 200, `[]`
 - Resultado: sucesso
 
-## 2. Cadastrar dois chamados diferentes
+### 2. Cadastrar dois chamados diferentes
 - Operação: `POST /chamados` (duas vezes)
-- JSON enviado (1º):
+- JSON enviado (1º, chamado A):
 ```json
 {"titulo": "Impressora sem conexão", "descricao": "A impressora do laboratório não aparece na rede.", "solicitante": "Ana", "prioridade": "media"}
 ```
-- JSON enviado (2º):
+- JSON enviado (2º, chamado B):
 ```json
 {"titulo": "Computador não liga", "descricao": "O computador da recepção não liga.", "solicitante": "Carlos", "prioridade": "alta"}
 ```
 - Esperado: 201 em ambos, IDs distintos, status "aberto"
-- Observado: 201 com id 1 e 201 com id 2, ambos com status "aberto"
+- Observado: 201 nos dois, com id 1 e id 2, ambos com status "aberto"
 - Resultado: sucesso
 
-## 3. Listar os chamados
-- Operação: `GET /chamados`
-- Esperado: os dois registros cadastrados
-- Observado: 200 com os chamados 1 (Ana) e 2 (Carlos), ambos "aberto"
+### 3. Reiniciar a API
+- Operação: Parei o servidor com `Ctrl+C` e iniciei de novo
+- Esperado: API sobe normalmente, sem apagar o banco
+- Observado: Banco mantido (nova instância da aplicação sobre o mesmo arquivo)
 - Resultado: sucesso
 
-## 4. Consultar cada chamado pelo ID
-- Operação: `GET /chamados/1` e `GET /chamados/2`
-- Esperado: 200 e os dados correspondentes
-- Observado: 200 com a impressora (id 1) e 200 com o computador (id 2)
+### 4. Consultar depois do reinício
+- Operação: `GET /chamados`, `GET /chamados/ID_A` e `GET /chamados/ID_B`
+- Esperado: 200 com os dois chamados cadastrados
+- Observado: 200 com os chamados 1 (Ana) e 2 (Carlos), com os mesmos dados do cadastro
 - Resultado: sucesso
 
-## 5. Atualizar o primeiro chamado
-- Operação: `PUT /chamados/1`
+## 2. Atualizar, reiniciar a API e conferir os novos dados
+
+### 5. Atualizar o chamado A
+- Operação: `PUT /chamados/ID_A`
 - JSON enviado:
 ```json
 {"titulo": "Impressora sem conexão (atualizado)", "descricao": "Impressora reiniciada, ainda sem rede.", "solicitante": "Ana", "status": "em_andamento", "prioridade": "alta"}
 ```
 - Esperado: 200, mesmo ID e campos atualizados
-- Observado: 200, id 1, com os campos atualizados
+- Observado: 200, id 1, status "em_andamento", prioridade "alta" e descrição nova
 - Resultado: sucesso
 
-## 6. Consultar os dois chamados novamente
-- Operação: `GET /chamados/1` e `GET /chamados/2`
-- Esperado: primeiro atualizado e segundo preservado
-- Observado: 200 com o chamado 1 atualizado e 200 com o chamado 2 igual ao cadastro
+### 6. Reiniciar a API
+- Operação: Parei o servidor com `Ctrl+C` e iniciei de novo
+- Esperado: API sobe normalmente, sem apagar o banco
+- Observado: Banco mantido
 - Resultado: sucesso
 
-## 7. Excluir o primeiro chamado
-- Operação: `DELETE /chamados/1`
+### 7. Consultar os dois chamados
+- Operação: `GET /chamados/ID_A` e `GET /chamados/ID_B`
+- Esperado: 200, chamado A com os novos dados e chamado B sem alteração
+- Observado: 200 com o chamado 1 atualizado e o chamado 2 igual ao cadastro
+- Resultado: sucesso
+
+## 3. Excluir, reiniciar a API e confirmar o 404
+
+### 8. Excluir o chamado A
+- Operação: `DELETE /chamados/ID_A`
 - Esperado: 204, sem corpo
 - Observado: 204, sem corpo
 - Resultado: sucesso
 
-## 8. Consultar o chamado excluído
-- Operação: `GET /chamados/1`
+### 9. Reiniciar a API
+- Operação: Parei o servidor com `Ctrl+C` e iniciei de novo
+- Esperado: API sobe normalmente, sem apagar o banco
+- Observado: Banco mantido
+- Resultado: sucesso
+
+### 10. Consultar o chamado excluído
+- Operação: `GET /chamados/ID_A`
 - Esperado: 404 e mensagem JSON
 - Observado: 404, `{"mensagem": "Chamado não encontrado"}`
 - Resultado: sucesso
 
-## 9. Listar novamente
+## 4. Atualizar e excluir não modificam os demais chamados
+
+### 11. Conferir o chamado B depois das alterações no A
 - Operação: `GET /chamados`
-- Esperado: apenas o segundo chamado
-- Observado: 200 com apenas o chamado 2 (Computador não liga, Carlos, alta, aberto)
+- Esperado: 200 com o chamado B igual ao cadastro (mesmo após o `PUT` e o `DELETE` no A) e sem o chamado A
+- Observado: 200 apenas com o chamado 2, igual ao cadastro
 - Resultado: sucesso
 
-## 10. Atualizar e excluir um ID inexistente
-- Operação: `PUT /chamados/999` (com o mesmo JSON do teste 5) e `DELETE /chamados/999`
-- Esperado: 404 em ambas, sem alterar os registros existentes
-- Observado: 404 com `{"mensagem": "Chamado não encontrado"}` nas duas; a listagem seguinte continuou com apenas o chamado 2
+## 5. Consultar, atualizar e excluir IDs inexistentes
+
+### 12. Consultar, atualizar e excluir um ID inexistente
+- Operação: `GET`, `PUT` e `DELETE` em `/chamados/9999`
+- JSON enviado no `PUT`:
+```json
+{"titulo": "Impressora sem conexão (atualizado)", "descricao": "Impressora reiniciada, ainda sem rede.", "solicitante": "Ana", "status": "em_andamento", "prioridade": "alta"}
+```
+- Esperado: 404 com mensagem JSON nas três, sem alterar os registros existentes
+- Observado: 404, `{"mensagem": "Chamado não encontrado"}` nas três; o chamado 2 continuou no banco
+- Resultado: sucesso
+
+## 6. Validações mantidas
+
+### 13. Cadastrar com campo vazio
+- Operação: `POST /chamados`
+- JSON enviado:
+```json
+{"titulo": "", "descricao": "Teste de validação", "solicitante": "Ana", "prioridade": "media"}
+```
+- Esperado: 400 com mensagem JSON, sem criar registro
+- Observado: 400, `{"mensagem": "O campo titulo está vazio. Por favor, preencha"}`; a listagem seguinte não mostrou registro novo
 - Resultado: sucesso
 
 ## Falhas encontradas
-Nenhuma falha de implementação. Em um teste anterior, um PUT foi enviado ao ID errado por engano na Swagger UI (campo do ID com valor do teste anterior); o servidor foi reiniciado e o roteiro foi refeito do início.
+
+Na revisão do código, o cadastro retornava 200 em vez de 201 e a função `validar_dados` não era chamada no `POST` nem no `PUT`. Com as duas correções, os cenários acima passaram.
